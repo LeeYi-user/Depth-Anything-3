@@ -175,18 +175,44 @@ def align_poses_umeyama(
     """
     pose_ref, pose_est = _poses_from_ext(ext_ref, ext_est)
 
-    if not ransac:
-        r, t, s, pose_est_aligned = _umeyama_sim3_from_paths(pose_ref, pose_est)
+    pose_ref, pose_est = _poses_from_ext(ext_ref, ext_est)
+
+    num_poses = pose_ref.shape[0]
+    if num_poses < 3:
+        # Fallback for degenerate cases (e.g., stereo pair) where Umeyama fails
+        # Assumes roughly aligned orientation (e.g. parallel stereo)
+        # We calculate scale based on the distance between the first two cameras
+        if num_poses == 2:
+            p1_ref, p2_ref = pose_ref[0, :3, 3], pose_ref[1, :3, 3]
+            p1_est, p2_est = pose_est[0, :3, 3], pose_est[1, :3, 3]
+            dist_ref = np.linalg.norm(p1_ref - p2_ref)
+            dist_est = np.linalg.norm(p1_est - p2_est)
+            
+            s = dist_ref / dist_est if dist_est > 1e-6 else 1.0
+            r = np.eye(3)
+            # t = centroid_ref - s * R * centroid_est
+            center_ref = (p1_ref + p2_ref) / 2
+            center_est = (p1_est + p2_est) / 2
+            t = center_ref - s * (r @ center_est)
+            
+            pose_est_aligned = _apply_sim3_to_poses(pose_est, r, t, s)
+        else:
+             # N=1 case, mostly irrelevant for alignment
+            r, t, s = np.eye(3), np.zeros(3), 1.0
+            pose_est_aligned = pose_est
     else:
-        r, t, s = _ransac_align_sim3(
-            pose_ref,
-            pose_est,
-            sub_n=sub_n,
-            inlier_thresh=inlier_thresh,
-            max_iters=ransac_max_iters,
-            random_state=random_state,
-        )
-        pose_est_aligned = _apply_sim3_to_poses(pose_est, r, t, s)
+        if not ransac:
+            r, t, s, pose_est_aligned = _umeyama_sim3_from_paths(pose_ref, pose_est)
+        else:
+            r, t, s = _ransac_align_sim3(
+                pose_ref,
+                pose_est,
+                sub_n=sub_n,
+                inlier_thresh=inlier_thresh,
+                max_iters=ransac_max_iters,
+                random_state=random_state,
+            )
+            pose_est_aligned = _apply_sim3_to_poses(pose_est, r, t, s)
 
     if return_aligned:
         ext_est_aligned = affine_inverse_np(pose_est_aligned)

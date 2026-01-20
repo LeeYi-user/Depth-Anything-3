@@ -189,6 +189,7 @@ class DepthAnything3App:
                         input_video,
                         s_time_interval,
                         input_images,
+                        camera_params_input,
                         image_gallery,
                     ) = self.ui_components.create_upload_section()
 
@@ -267,6 +268,7 @@ class DepthAnything3App:
                 target_dir_output,
                 input_video,
                 input_images,
+                camera_params_input,
                 s_time_interval,
                 image_gallery,
                 reconstruction_output,
@@ -310,6 +312,7 @@ class DepthAnything3App:
         target_dir_output: gr.Textbox,
         input_video: gr.Video,
         input_images: gr.File,
+        camera_params_input: gr.File,
         s_time_interval: gr.Slider,
         image_gallery: gr.Gallery,
         reconstruction_output: gr.Model3D,
@@ -350,6 +353,7 @@ class DepthAnything3App:
             [
                 input_video,
                 input_images,
+                camera_params_input,
                 reconstruction_output,
                 log_output,
                 target_dir_output,
@@ -376,6 +380,7 @@ class DepthAnything3App:
                 ref_view_strategy_dropdown,
                 gs_trj_mode,
                 gs_video_quality,
+                camera_params_input,
             ],
             outputs=[
                 reconstruction_output,

@@ -51,6 +51,7 @@ class UIComponents:
             visible=True,
         )
         input_images = gr.File(file_count="multiple", label="Upload Images", interactive=True)
+        camera_params_input = gr.File(label="Upload Camera Params (JSON)", file_types=[".json"], file_count="single", interactive=True)
         image_gallery = gr.Gallery(
             label="Preview",
             columns=4,
@@ -61,7 +62,7 @@ class UIComponents:
             interactive=False,
         )
 
-        return input_video, s_time_interval, input_images, image_gallery
+        return input_video, s_time_interval, input_images, camera_params_input, image_gallery
 
     def create_3d_viewer_section(self) -> gr.Model3D:
         """

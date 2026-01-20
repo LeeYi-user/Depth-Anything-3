@@ -22,6 +22,7 @@ data processing, and result preparation.
 import glob
 import os
 from typing import Any, Dict, Optional, Tuple
+import json
 import numpy as np
 import torch
 
@@ -72,6 +73,7 @@ class ModelInference:
         ref_view_strategy: str = "saddle_balanced",
         gs_trj_mode: str = "extend",
         gs_video_quality: str = "high",
+        camera_params_path: Optional[str] = None,
     ) -> Tuple[Any, Dict[int, Dict[str, Any]]]:
         """
         Run DepthAnything3 model inference on images.
@@ -130,6 +132,18 @@ class ModelInference:
 
         # Run model inference
         print(f"Running inference with method: {actual_method}")
+        # Try to load camera params from JSON if available
+        # Prioritize uploaded file path if provided
+        target_params_path = "camera_params.json"
+        if camera_params_path is not None:
+             target_params_path = camera_params_path
+        
+        intrinsics, extrinsics = self._load_camera_params(target_params_path, len(image_paths))
+        if intrinsics is not None and extrinsics is not None:
+            print(f"Using provided camera parameters from {target_params_path}")
+
+        # Run model inference
+        print(f"Running inference with method: {actual_method}")
         with torch.no_grad():
             prediction = self.model.inference(
                 image_paths,
@@ -137,6 +151,8 @@ class ModelInference:
                 process_res_method=actual_method,
                 infer_gs=infer_gs,
                 ref_view_strategy=ref_view_strategy,
+                extrinsics=extrinsics,
+                intrinsics=intrinsics,
             )
         # num_max_points: int = 1_000_000,
         export_to_glb(
@@ -173,6 +189,77 @@ class ModelInference:
         cleanup_cuda_memory()
 
         return prediction, processed_data
+
+    def _load_camera_params(self, json_path: str, num_images: int) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+        """
+        Load camera parameters from JSON file.
+        
+        Args:
+            json_path: Path to the JSON file
+            num_images: Number of images to generate params for
+            
+        Returns:
+            Tuple of (intrinsics, extrinsics) or (None, None)
+        """
+        if not os.path.exists(json_path):
+            print(f"Camera params file not found: {json_path}")
+            return None, None
+            
+        try:
+            with open(json_path, 'r') as f:
+                params = json.load(f)
+                
+            # Parse Intrinsics
+            cam_mat = params.get("camera_matrix", {})
+            fx = cam_mat.get("fx")
+            fy = cam_mat.get("fy")
+            cx = cam_mat.get("cx")
+            cy = cam_mat.get("cy")
+            
+            if any(v is None for v in [fx, fy, cx, cy]):
+                print("Missing intrinsic parameters in JSON")
+                return None, None
+                
+            K = np.array([
+                [fx, 0, cx],
+                [0, fy, cy],
+                [0, 0, 1]
+            ])
+            
+            intrinsics = np.tile(K[None], (num_images, 1, 1))
+            
+            # Parse Extrinsics
+            # User specifies: "known 2 cameras parallel, and baseline_cm"
+            # We assume a stereo pair (2 images) or linear array
+            
+            extrinsics = np.tile(np.eye(4)[None], (num_images, 1, 1))
+            
+            baseline_cm = params.get("baseline_cm")
+            
+            if baseline_cm is not None and num_images >= 2:
+                # Setup proper stereo extrinsics (Right camera relative to Left)
+                # Convention: Camera 1 (Left) is at Identity
+                # Camera 2 (Right) is translated by -B along X axis in Camera 1's frame (World-to-Camera)
+                # Extrinsics matrix is World-to-Camera
+                # T_left = I
+                # T_right: R=I, t=[-B, 0, 0]
+                
+                # Convert baseline from cm to meters (as the UI expects meters)
+                baseline_m = baseline_cm / 100.0
+                
+                # Note: This sets Extrinsics[1] to have tx = -baseline
+                # If there are more than 2, we should probably check if it's a sequence or what.
+                # For now, applying to index 1.
+                
+                extrinsics[1, 0, 3] = -baseline_m
+                
+                print(f"Loaded stereo parameters with baseline: {baseline_cm} cm ({baseline_m} m)")
+            
+            return intrinsics, extrinsics
+            
+        except Exception as e:
+            print(f"Error loading camera params: {e}")
+            return None, None
 
     def _save_predictions_cache(self, target_dir: str, prediction: Any) -> None:
         """
