@@ -209,7 +209,52 @@ class ModelInference:
             with open(json_path, 'r') as f:
                 params = json.load(f)
                 
-            # Parse Intrinsics
+            # Check for new JSON format (rectified_intrinsics/rectified_extrinsics)
+            if "rectified_intrinsics" in params and "rectified_extrinsics" in params:
+                try:
+                    # Parse Intrinsics
+                    K = np.array(params["rectified_intrinsics"]["K"])
+                    intrinsics = np.tile(K[None], (num_images, 1, 1))
+                    
+                    # Parse Extrinsics
+                    ext_dict = params["rectified_extrinsics"]
+                    if "left_camera_4x4" in ext_dict and "right_camera_4x4" in ext_dict:
+                        left_ext = np.array(ext_dict["left_camera_4x4"])
+                        right_ext = np.array(ext_dict["right_camera_4x4"])
+                        
+                        # Stack: [Left, Right]
+                        # If more than 2 images are processed, we currently only support the first 2 as stereo pair
+                        # Or we could replicate them if user wants to use same rig for multiple pairs
+                        # But typically this is for 2-view reconstruction.
+                        
+                        extrinsics = np.tile(np.eye(4)[None], (num_images, 1, 1))
+                        if num_images >= 1:
+                            extrinsics[0] = left_ext
+                        if num_images >= 2:
+                            extrinsics[1] = right_ext
+
+                        # Unit Conversion Check
+                        # Check translation of right camera relative to left (or just absolute values)
+                        # If translation > 1.0 (assuming baseline is usually < 1 meter for typical setups),
+                        # treat as cm and convert to meters.
+                        # Baseline ~ 6.5cm to 50cm is common. 25.43 -> likely cm.
+                        
+                        # Check T of right camera
+                        tx = right_ext[0, 3]
+                        ty = right_ext[1, 3]
+                        tz = right_ext[2, 3]
+                        trans_norm = np.linalg.norm([tx, ty, tz])
+                        
+                        if trans_norm > 2.0: # Threshold: 2.0 meters is huge for handheld/desktop stereo. Likely cm.
+                            print(f"Detected large translation ({trans_norm:.2f}). assuming CM units. Converting to Meters.")
+                            extrinsics[:, :3, 3] /= 100.0
+                        
+                        print("Loaded rectified camera parameters.")
+                        return intrinsics, extrinsics
+                except Exception as e:
+                    print(f"Error parsing new camera params format: {e}. Falling back to old format.")
+
+            # Parse Intrinsics (Old Format)
             cam_mat = params.get("camera_matrix", {})
             fx = cam_mat.get("fx")
             fy = cam_mat.get("fy")
@@ -228,7 +273,7 @@ class ModelInference:
             
             intrinsics = np.tile(K[None], (num_images, 1, 1))
             
-            # Parse Extrinsics
+            # Parse Extrinsics (Old Format)
             # User specifies: "known 2 cameras parallel, and baseline_cm"
             # We assume a stereo pair (2 images) or linear array
             
