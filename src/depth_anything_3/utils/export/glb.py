@@ -180,7 +180,8 @@ def export_to_glb(
 
     if export_depth_vis:
         export_to_depth_vis(prediction, export_dir)
-        os.system(f"cp -r {export_dir}/depth_vis/0000.jpg {export_dir}/scene.jpg")
+        import shutil
+        shutil.copy(f"{export_dir}/depth_vis/0000.jpg", f"{export_dir}/scene.jpg")
     return out_path
 
 
